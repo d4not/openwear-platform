@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenWear Display</string>
+    <string name="setup_title">Connect to Server</string>
+    <string name="server_url_hint">Server URL (e.g. 192.168.1.100:9090)</string>
+    <string name="connect_button">Connect</string>
+</resources>

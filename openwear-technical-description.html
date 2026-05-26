@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<style>
+  @page { size: letter; margin: 0; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 8.5pt;
+    line-height: 1.35;
+    color: #1a1a2e;
+    width: 8.5in;
+    height: 11in;
+    padding: 0.5in 0.55in 0.45in 0.55in;
+    background: #fff;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 2.5px solid #0f0f23;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+  }
+  .header-left { display: flex; align-items: baseline; gap: 10px; }
+  .header h1 {
+    font-size: 22pt;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    color: #0f0f23;
+  }
+  .header .badge {
+    font-size: 7pt;
+    font-weight: 600;
+    color: #fff;
+    background: #6c5ce7;
+    padding: 2px 8px;
+    border-radius: 10px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .header .meta {
+    font-size: 7.5pt;
+    color: #636e72;
+    text-align: right;
+    line-height: 1.4;
+  }
+
+  /* Subtitle */
+  .subtitle {
+    font-size: 9pt;
+    color: #2d3436;
+    margin-bottom: 12px;
+    font-style: italic;
+  }
+
+  /* Grid layout */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .full { grid-column: 1 / -1; }
+
+  /* Section cards */
+  .section {
+    background: #f8f9fa;
+    border-radius: 6px;
+    padding: 8px 10px;
+    border-left: 3px solid #6c5ce7;
+  }
+  .section.green { border-left-color: #00b894; }
+  .section.blue { border-left-color: #0984e3; }
+  .section.orange { border-left-color: #e17055; }
+  .section.dark { border-left-color: #2d3436; }
+  .section.teal { border-left-color: #00cec9; }
+
+  .section h2 {
+    font-size: 9pt;
+    font-weight: 700;
+    color: #0f0f23;
+    margin-bottom: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .section h2 .icon {
+    font-size: 11pt;
+  }
+
+  .section h3 {
+    font-size: 8pt;
+    font-weight: 700;
+    color: #2d3436;
+    margin: 4px 0 2px 0;
+  }
+
+  .section p, .section li {
+    font-size: 8pt;
+    color: #2d3436;
+  }
+  .section ul {
+    list-style: none;
+    padding: 0;
+  }
+  .section li {
+    padding-left: 10px;
+    position: relative;
+    margin-bottom: 1px;
+  }
+  .section li::before {
+    content: '›';
+    position: absolute;
+    left: 0;
+    color: #6c5ce7;
+    font-weight: bold;
+  }
+  .section.green li::before { color: #00b894; }
+  .section.blue li::before { color: #0984e3; }
+  .section.orange li::before { color: #e17055; }
+  .section.teal li::before { color: #00cec9; }
+
+  /* Code/mono */
+  code {
+    font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+    font-size: 7pt;
+    background: #e9ecef;
+    padding: 0.5px 3px;
+    border-radius: 3px;
+    color: #d63031;
+  }
+
+  /* Table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.5pt;
+    margin-top: 4px;
+  }
+  th {
+    text-align: left;
+    font-weight: 700;
+    color: #0f0f23;
+    border-bottom: 1.5px solid #dfe6e9;
+    padding: 3px 6px;
+    font-size: 7.5pt;
+  }
+  td {
+    padding: 2.5px 6px;
+    border-bottom: 0.5px solid #eee;
+    color: #2d3436;
+    vertical-align: top;
+  }
+  tr:last-child td { border-bottom: none; }
+
+  /* Flow diagram */
+  .flow {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    margin: 4px 0;
+    flex-wrap: wrap;
+  }
+  .flow-step {
+    background: #dfe6e9;
+    padding: 2.5px 7px;
+    border-radius: 4px;
+    font-size: 7pt;
+    font-weight: 600;
+    color: #2d3436;
+    white-space: nowrap;
+  }
+  .flow-arrow {
+    color: #b2bec3;
+    font-size: 9pt;
+    margin: 0 2px;
+  }
+  .flow-step.highlight {
+    background: #6c5ce7;
+    color: #fff;
+  }
+  .flow-step.highlight-green {
+    background: #00b894;
+    color: #fff;
+  }
+
+  /* Architecture diagram */
+  .arch {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 6px 0 2px 0;
+  }
+  .arch-box {
+    text-align: center;
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 8pt;
+  }
+  .arch-watch { background: #dfe6e9; color: #2d3436; border: 1.5px solid #b2bec3; }
+  .arch-server { background: #6c5ce7; color: #fff; }
+  .arch-web { background: #00b894; color: #fff; }
+  .arch-arrow {
+    font-size: 14pt;
+    color: #b2bec3;
+  }
+  .arch-label {
+    font-size: 6.5pt;
+    color: #636e72;
+    display: block;
+    margin-top: 1px;
+  }
+
+  /* Footer */
+  .footer {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #dfe6e9;
+    display: flex;
+    justify-content: space-between;
+    font-size: 6.5pt;
+    color: #b2bec3;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <h1>OpenWear</h1>
+    <span class="badge">Open Source</span>
+  </div>
+  <div class="meta">
+    Descripción Técnica<br>
+    Mayo 2026 &mdash; v1.0
+  </div>
+</div>
+
+<p class="subtitle">
+  Plataforma que convierte wearables ESP32 en dispositivos inteligentes con IA.
+  Arquitectura thin-client / fat-server: el reloj captura y renderiza, el servidor piensa.
+</p>
+
+<!-- Architecture mini-diagram -->
+<div class="arch">
+  <div class="arch-box arch-watch">T-Watch S3<br><span class="arch-label">ESP32-S3 · 240×240 TFT</span></div>
+  <div style="text-align:center">
+    <div class="arch-arrow">⇄</div>
+    <span style="font-size:6pt;color:#636e72">WebSocket + HTTP</span>
+  </div>
+  <div class="arch-box arch-server">FastAPI Server<br><span class="arch-label" style="color:#e0d4ff">Python · Plugins · AI</span></div>
+  <div style="text-align:center">
+    <div class="arch-arrow">⇄</div>
+    <span style="font-size:6pt;color:#636e72">WebSocket</span>
+  </div>
+  <div class="arch-box arch-web">Web Clients<br><span class="arch-label" style="color:#d4fff5">Dashboard · Display</span></div>
+</div>
+
+<div class="grid" style="margin-top: 10px;">
+
+  <!-- HARDWARE -->
+  <div class="section">
+    <h2><span class="icon">⬡</span> Hardware &mdash; Firmware ESP32-S3</h2>
+    <ul>
+      <li><strong>MCU:</strong> ESP32-S3 &mdash; 16MB flash + PSRAM (OPI)</li>
+      <li><strong>Display:</strong> TFT 240×240 ST7789 vía SPI a 40MHz</li>
+      <li><strong>Touch:</strong> Capacitivo FT6336 vía I2C (Wire1)</li>
+      <li><strong>PMU:</strong> AXP2101 &mdash; ALDO2/ALDO3/BLDO2 @ 3.3V</li>
+      <li><strong>Micrófono:</strong> PDM SPM1423 &mdash; I2S 16kHz/16bit mono</li>
+      <li><strong>Haptic:</strong> DRV2605 (I2C 0x5A, ERM open-loop)</li>
+      <li><strong>WiFi:</strong> Escaneo + picker con teclado scroll</li>
+    </ul>
+    <h3>Modos del firmware</h3>
+    <ul>
+      <li><strong>SETUP:</strong> Config WiFi/servidor, guardado en NVS</li>
+      <li><strong>OPERATIONAL:</strong> WebSocket persistente, grabación por tap en corona, renderizado de pantallas según modo activo</li>
+    </ul>
+    <p style="margin-top:3px;font-size:7pt;color:#636e72">Framework: Arduino/PlatformIO · ~1,244 líneas · <code>src/main.cpp</code></p>
+  </div>
+
+  <!-- SERVER -->
+  <div class="section green">
+    <h2><span class="icon">◈</span> Servidor &mdash; Python FastAPI</h2>
+    <h3>Sistema de plugins</h3>
+    <p>Autodescubrimiento en <code>plugins/</code>. Clase base con hooks:</p>
+    <table>
+      <tr><th>Hook</th><th>Función</th></tr>
+      <tr><td><code>on_connect</code></td><td>Envía config inicial al reloj</td></tr>
+      <tr><td><code>on_message</code></td><td>Procesa mensajes del dispositivo</td></tr>
+      <tr><td><code>on_audio</code></td><td>Procesa audio WAV recibido</td></tr>
+      <tr><td><code>get_routes</code></td><td>Registra rutas HTTP adicionales</td></tr>
+    </table>
+    <h3>Plugins activos</h3>
+    <ul>
+      <li><strong>Assistant:</strong> Voz → transcripción → IA → respuesta con tool use agéntico y TTS</li>
+      <li><strong>Restaurant:</strong> Alertas por mesa con prioridad y vibración</li>
+    </ul>
+    <h3>WebSocket channels</h3>
+    <ul>
+      <li><code>/ws/watch</code> &mdash; dispositivos</li>
+      <li><code>/ws/display</code> &mdash; tablet (cara EVA)</li>
+      <li><code>/ws/dashboard</code> &mdash; panel admin</li>
+    </ul>
+    <p style="margin-top:3px;font-size:7pt;color:#636e72">~548 líneas · <code>openwear-server/main.py</code></p>
+  </div>
+
+  <!-- ASSISTANT FLOW -->
+  <div class="section blue full">
+    <h2><span class="icon">◉</span> Flujo del Asistente de Voz</h2>
+    <div class="flow">
+      <span class="flow-step">Tap corona</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">Grabar audio</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">WAV 16kHz POST</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step highlight">gpt-4o-transcribe</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step highlight">Claude Sonnet 4</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">Tool use (×3 max)</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step highlight-green">Respuesta ≤20 palabras</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">Watch + Display + TTS</span>
+    </div>
+    <p style="margin-top:3px;font-size:7.5pt">
+      <strong>Herramientas agénticas:</strong> leer archivos, listar directorios, git, búsqueda web, notas &mdash; con sandboxing de paths sensibles.
+      <strong>Historial:</strong> 10 turnos, TTL 1h, persistido en JSON.
+      <strong>Multi-LLM:</strong> soporta Claude, OpenAI y DeepSeek.
+    </p>
+  </div>
+
+  <!-- FRONTENDS -->
+  <div class="section orange">
+    <h2><span class="icon">◧</span> Frontends Web</h2>
+    <h3>Dashboard <code>/</code></h3>
+    <ul>
+      <li>Lista de dispositivos con status en tiempo real</li>
+      <li>Cambio de modo (assistant ↔ restaurant)</li>
+      <li>Controles de restaurante por mesa</li>
+      <li>Log en vivo de todos los mensajes WebSocket</li>
+    </ul>
+    <h3>Display <code>/display</code></h3>
+    <ul>
+      <li>Cara EVA (Wall-E) con Canvas animado</li>
+      <li>Estados reactivos: idle → listening → thinking → speaking</li>
+      <li>TTS del navegador (<code>SpeechSynthesis</code>, es-MX)</li>
+      <li>Visualización de preguntas y respuestas</li>
+    </ul>
+  </div>
+
+  <!-- PROTOCOL + INFRA -->
+  <div class="section teal">
+    <h2><span class="icon">◇</span> Protocolo e Infraestructura</h2>
+    <h3>Mensajes JSON bidireccionales</h3>
+    <table>
+      <tr><th>Watch → Server</th><th>Server → Watch</th></tr>
+      <tr><td><code>hello</code> &mdash; handshake</td><td><code>config</code> &mdash; modo + settings</td></tr>
+      <tr><td><code>action</code> &mdash; botones UI</td><td><code>response</code> &mdash; pregunta + respuesta</td></tr>
+      <tr><td><code>sensors</code> &mdash; batería, pasos</td><td><code>notification</code> &mdash; alertas</td></tr>
+      <tr><td>Audio vía HTTP POST</td><td><code>vibrate</code> · <code>record</code></td></tr>
+    </table>
+    <h3>Infraestructura</h3>
+    <ul>
+      <li><strong>Red:</strong> Tailscale Funnel (HTTPS) → localhost:9090</li>
+      <li><strong>WiFi:</strong> Hotspot celular en expo</li>
+      <li><strong>Config:</strong> <code>devices.json</code> + NVS en el watch</li>
+    </ul>
+  </div>
+
+  <!-- DEPENDENCIES -->
+  <div class="section dark full">
+    <h2><span class="icon">⬢</span> Dependencias</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div>
+        <h3>Firmware (PlatformIO)</h3>
+        <p><code>TFT_eSPI</code> · <code>XPowersLib</code> · <code>ArduinoJson</code> · <code>WebSockets</code> · <code>Preferences</code> (NVS)</p>
+      </div>
+      <div>
+        <h3>Servidor (Python)</h3>
+        <p><code>FastAPI</code> · <code>Uvicorn</code> · <code>Anthropic SDK</code> · <code>OpenAI SDK</code> · <code>python-dotenv</code> · <code>python-multipart</code></p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer">
+  <span>OpenWear &mdash; Daniel &amp; Virginia &mdash; open-source</span>
+  <span>Generado Mayo 2026</span>
+</div>
+
+</body>
+</html>

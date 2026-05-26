@@ -1,0 +1,14 @@
+.pio/
+node_modules/
+server/recordings/*.wav
+openwear-server/.env
+openwear-server/recordings/
+openwear-server/config/chat_history.json
+openwear-server/config/wifi_networks.json
+openwear-server/__pycache__/
+openwear-server/**/__pycache__/
+openwear-tablet/.gradle/
+openwear-tablet/build/
+openwear-tablet/app/build/
+openwear-tablet/local.properties
+*.apk
