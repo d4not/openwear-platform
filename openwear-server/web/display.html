@@ -1,0 +1,1552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LED Robot Face</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; background: #000; overflow: hidden;
+    font-family: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    color: #7fdbff;
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+    image-rendering: optimizeQuality;
+  }
+  canvas#faceGlow { filter: blur(5px); opacity: 0.85; mix-blend-mode: screen; pointer-events: none; }
+  canvas#faceFar  { filter: blur(18px); opacity: 0.4; mix-blend-mode: screen; pointer-events: none; }
+
+  .scanlines {
+    position: absolute; inset: 0; pointer-events: none; z-index: 4;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0,0,0,0) 0,
+      rgba(0,0,0,0) 2px,
+      rgba(0,0,0,0.22) 2px,
+      rgba(0,0,0,0.22) 3px
+    );
+    mix-blend-mode: multiply;
+    transition: opacity 0.3s ease;
+  }
+  .vignette {
+    position: absolute; inset: 0; pointer-events: none; z-index: 4;
+    background: radial-gradient(ellipse 75% 75% at center, transparent 35%, rgba(0,0,0,0.55) 75%, rgba(0,0,0,0.92) 100%);
+  }
+  .noise {
+    position: absolute; inset: 0; pointer-events: none; z-index: 5;
+    opacity: 0.04; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  }
+
+  /* Top bar */
+  .topbar {
+    position: absolute; top: 22px; left: 28px; right: 28px;
+    display: flex; justify-content: space-between; align-items: center;
+    z-index: 6; pointer-events: none;
+    font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase;
+    color: rgba(127, 219, 255, 0.55);
+    text-shadow: 0 0 8px rgba(127, 219, 255, 0.35);
+  }
+  .topbar .left, .topbar .right { display: flex; align-items: center; gap: 14px; }
+  .topbar .dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: currentColor; box-shadow: 0 0 8px currentColor;
+    animation: heartbeat 1.4s infinite;
+  }
+  .topbar .sep { opacity: 0.3; }
+  @keyframes heartbeat { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+  /* HUD bottom */
+  .hud {
+    position: absolute; bottom: 28px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 18px;
+    z-index: 6; pointer-events: none;
+    width: min(900px, 92%);
+  }
+  .hud .text-stack {
+    text-align: center; min-height: 44px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .hud .question {
+    font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase;
+    color: rgba(127, 219, 255, 0.4);
+    transition: opacity 0.4s ease;
+    min-height: 14px;
+  }
+  .hud .answer {
+    font-size: 14px; letter-spacing: 0.18em;
+    color: rgba(127, 219, 255, 0.95);
+    text-shadow: 0 0 12px rgba(127, 219, 255, 0.5);
+    transition: opacity 0.4s ease;
+    min-height: 20px;
+    font-variant: small-caps;
+  }
+  .hud .answer .cursor {
+    display: inline-block; width: 0.55em; height: 1em; background: currentColor;
+    margin-left: 3px; vertical-align: -2px; animation: caret 0.9s steps(2) infinite;
+  }
+  @keyframes caret { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
+
+  .emotions {
+    display: flex; gap: 4px; pointer-events: auto;
+    padding: 6px;
+    background: rgba(0, 12, 20, 0.55);
+    border: 1px solid rgba(127, 219, 255, 0.18);
+    border-radius: 999px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    flex-wrap: wrap; justify-content: center;
+    max-width: 92vw;
+  }
+  .emotions button {
+    background: transparent; border: 1px solid transparent;
+    color: rgba(127, 219, 255, 0.6);
+    font: inherit; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
+    padding: 7px 12px; border-radius: 999px;
+    cursor: pointer; transition: all 0.18s ease;
+    white-space: nowrap;
+  }
+  .emotions button:hover {
+    color: rgba(127, 219, 255, 0.95);
+    border-color: rgba(127, 219, 255, 0.25);
+  }
+  .emotions button.active {
+    color: #001017;
+    background: rgba(127, 219, 255, 0.9);
+    border-color: rgba(127, 219, 255, 1);
+    box-shadow: 0 0 22px rgba(127, 219, 255, 0.55), inset 0 0 8px rgba(255,255,255,0.4);
+    font-weight: 600;
+  }
+
+  /* Tweaks panel */
+  .tweaks-panel {
+    position: absolute; right: 24px; top: 62px; width: 290px;
+    background: rgba(0, 10, 16, 0.86);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(127, 219, 255, 0.28);
+    border-radius: 14px;
+    padding: 18px 18px 16px;
+    z-index: 20;
+    color: rgba(127, 219, 255, 0.92);
+    font-size: 12px;
+    box-shadow: 0 12px 48px rgba(0, 100, 140, 0.25), inset 0 0 0 1px rgba(127,219,255,0.06);
+    display: none;
+  }
+  .tweaks-panel.open { display: block; }
+  .tweaks-panel header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 18px;
+    font-size: 10px; letter-spacing: 0.32em; text-transform: uppercase;
+    color: rgba(127, 219, 255, 0.55);
+    border-bottom: 1px solid rgba(127, 219, 255, 0.15);
+    padding-bottom: 10px;
+  }
+  .tweaks-panel header button {
+    background: none; border: none; color: rgba(127,219,255,0.7); cursor: pointer;
+    font-size: 16px; line-height: 1; padding: 4px;
+  }
+  .tweaks-panel header button:hover { color: #fff; }
+  .tweaks-panel .field { margin-bottom: 16px; }
+  .tweaks-panel .field:last-child { margin-bottom: 0; }
+  .tweaks-panel .field .label-row {
+    display: flex; justify-content: space-between; margin-bottom: 8px;
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.22em;
+    color: rgba(127, 219, 255, 0.6);
+  }
+  .tweaks-panel .field .label-row .val { color: rgba(127, 219, 255, 0.95); }
+  .tweaks-panel input[type="range"] {
+    width: 100%; accent-color: #7fdbff;
+    background: transparent;
+  }
+  .tweaks-panel .swatches { display: flex; gap: 8px; }
+  .tweaks-panel .swatch {
+    width: 32px; height: 32px; border-radius: 8px;
+    border: 2px solid rgba(255,255,255,0.08); cursor: pointer; padding: 0;
+    transition: transform 0.15s ease;
+    position: relative;
+  }
+  .tweaks-panel .swatch:hover { transform: translateY(-2px); }
+  .tweaks-panel .swatch.active {
+    border-color: rgba(255,255,255,0.9);
+    transform: translateY(-2px);
+  }
+  .tweaks-panel .swatch.active::after {
+    content: ""; position: absolute; inset: -6px; border-radius: 12px;
+    box-shadow: 0 0 14px var(--swatch-glow);
+    pointer-events: none;
+  }
+  .tweaks-panel .toggle {
+    display: flex; justify-content: space-between; align-items: center;
+    cursor: pointer; padding: 4px 0;
+  }
+  .tweaks-panel .toggle .label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 0.22em;
+    color: rgba(127, 219, 255, 0.6);
+  }
+  .tweaks-panel .switch {
+    width: 36px; height: 20px; border-radius: 10px;
+    background: rgba(127, 219, 255, 0.15);
+    border: 1px solid rgba(127, 219, 255, 0.3);
+    position: relative; transition: background 0.2s ease;
+  }
+  .tweaks-panel .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: rgba(127, 219, 255, 0.5); transition: all 0.2s ease;
+  }
+  .tweaks-panel .toggle.on .switch {
+    background: rgba(127, 219, 255, 0.4);
+    border-color: rgba(127, 219, 255, 0.6);
+  }
+  .tweaks-panel .toggle.on .switch::after {
+    left: 18px; background: #001017; box-shadow: 0 0 8px rgba(127,219,255,0.8);
+  }
+
+  .gear-btn {
+    position: absolute; top: 22px; right: 24px; z-index: 10;
+    background: none; border: none; cursor: pointer; padding: 6px;
+    color: rgba(127, 219, 255, 0.25); font-size: 18px;
+    transition: color 0.2s;
+  }
+  .gear-btn:hover { color: rgba(127, 219, 255, 0.7); }
+  .tweaks-panel select {
+    width: 100%; padding: 6px 8px; border-radius: 6px;
+    background: rgba(0, 20, 30, 0.8); color: rgba(127, 219, 255, 0.92);
+    border: 1px solid rgba(127, 219, 255, 0.25);
+    font: inherit; font-size: 11px; letter-spacing: 0.08em;
+  }
+  .tweaks-panel select:focus { outline: none; border-color: rgba(127, 219, 255, 0.5); }
+  .voice-preview {
+    margin-top: 8px; text-align: right;
+  }
+  .voice-preview button {
+    background: rgba(127, 219, 255, 0.12); border: 1px solid rgba(127, 219, 255, 0.25);
+    color: rgba(127, 219, 255, 0.8); font: inherit; font-size: 9px;
+    letter-spacing: 0.18em; text-transform: uppercase;
+    padding: 5px 12px; border-radius: 999px; cursor: pointer;
+    transition: all 0.15s;
+  }
+  .voice-preview button:hover {
+    background: rgba(127, 219, 255, 0.25); color: rgba(127, 219, 255, 1);
+  }
+
+  .tablet-controls {
+    display: none;
+    position: absolute; bottom: 18px; right: 18px; z-index: 10;
+    gap: 10px; pointer-events: auto;
+  }
+  .tablet-controls.visible { display: flex; }
+  .tablet-btn {
+    background: rgba(0, 12, 20, 0.6);
+    border: 1px solid rgba(127, 219, 255, 0.2);
+    color: rgba(127, 219, 255, 0.6);
+    font: inherit; font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase;
+    padding: 10px 16px; border-radius: 999px; cursor: pointer;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    transition: all 0.15s;
+  }
+  .tablet-btn:hover, .tablet-btn:active {
+    color: rgba(127, 219, 255, 0.95);
+    border-color: rgba(127, 219, 255, 0.5);
+    background: rgba(0, 12, 20, 0.8);
+  }
+
+  #activate {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 100;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  #activate span {
+    color: rgba(127, 219, 255, 0.5); font-size: 1.2rem;
+    font-family: inherit; letter-spacing: 0.2em; text-transform: uppercase;
+  }
+  #activate.hidden { display: none; }
+</style>
+</head>
+<body>
+  <canvas id="faceFar"></canvas>
+  <canvas id="faceGlow"></canvas>
+  <canvas id="face"></canvas>
+  <div class="scanlines" id="scanlines"></div>
+  <div class="noise"></div>
+  <div class="vignette"></div>
+  <button class="gear-btn" id="gearBtn" title="Tweaks">&#9881;</button>
+  <div class="tablet-controls" id="tabletControls">
+    <button class="tablet-btn" onclick="stopSpeaking()">&#9724; Callar</button>
+    <button class="tablet-btn" onclick="clearHistory()">&#8635; Borrar historial</button>
+  </div>
+  <div id="activate"><span>Tap to activate</span></div>
+
+  <div class="topbar">
+    <div class="left">
+      <span><span class="dot"></span>UNIT // FACE_DISPLAY</span>
+      <span class="sep">/</span>
+      <span id="fps">--FPS</span>
+    </div>
+    <div class="right">
+      <span id="lookCoord">x:0.50 y:0.50</span>
+      <span class="sep">/</span>
+      <span id="emotionLabel">NEUTRAL</span>
+    </div>
+  </div>
+
+  <div class="hud">
+    <div class="text-stack">
+      <div class="question" id="qLine"></div>
+      <div class="answer" id="aLine"></div>
+    </div>
+    <div class="emotions" id="emotionPicker"></div>
+  </div>
+
+  <div class="tweaks-panel" id="tweaksPanel">
+    <header>
+      <span>TWEAKS</span>
+      <button id="tweaksClose" aria-label="Close">×</button>
+    </header>
+    <div class="field">
+      <div class="label-row"><span>Phosphor</span><span class="val" id="colorName">CYAN</span></div>
+      <div class="swatches" id="swatches"></div>
+    </div>
+    <div class="field">
+      <div class="label-row"><span>LED density</span><span class="val" id="cellVal">16</span></div>
+      <input type="range" id="cellSize" min="10" max="26" step="1" value="16" />
+    </div>
+    <div class="field">
+      <div class="label-row"><span>Glow</span><span class="val" id="glowVal">85%</span></div>
+      <input type="range" id="glowSlider" min="0" max="1.4" step="0.05" value="0.85" />
+    </div>
+    <div class="field">
+      <div class="toggle" id="scanToggle">
+        <span class="label">Scanlines</span>
+        <span class="switch"></span>
+      </div>
+    </div>
+    <div class="field">
+      <div class="toggle" id="demoToggle">
+        <span class="label">Auto-cycle demo</span>
+        <span class="switch"></span>
+      </div>
+    </div>
+    <div class="field">
+      <div class="label-row"><span>TTS Voice</span><span class="val" id="voiceName">CORAL</span></div>
+      <select id="voiceSelect"></select>
+      <div class="voice-preview">
+        <button id="voiceTestBtn">&#9654; Preview</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+    "primaryColor": "cyan",
+    "cellSize": 10,
+    "glow": 0.05,
+    "scanlines": true,
+    "autoDemo": false
+  }/*EDITMODE-END*/;
+
+  // ---------- Color palettes ----------
+  const PALETTES = {
+    cyan:    { name: "CYAN",    core: [200, 245, 255], mid: [80, 200, 240], dim: [40, 110, 145], far: [20, 70, 100] },
+    amber:   { name: "AMBER",   core: [255, 230, 180], mid: [255, 175, 60], dim: [180, 110, 30], far: [110, 70, 20] },
+    green:   { name: "GREEN",   core: [200, 255, 200], mid: [80, 230, 110], dim: [40, 140, 60], far: [20, 80, 40] },
+    magenta: { name: "MAGENTA", core: [255, 220, 255], mid: [240, 100, 220], dim: [160, 50, 140], far: [90, 30, 80] },
+    red:     { name: "RED",     core: [255, 200, 200], mid: [240, 70, 70],   dim: [160, 30, 30], far: [90, 20, 20] }
+  };
+
+  // ---------- State ----------
+  const state = {
+    cell: TWEAK_DEFAULTS.cellSize,         // px per LED cell
+    glow: TWEAK_DEFAULTS.glow,
+    scanlinesOn: TWEAK_DEFAULTS.scanlines,
+    autoDemo: TWEAK_DEFAULTS.autoDemo,
+    paletteKey: TWEAK_DEFAULTS.primaryColor,
+    emotion: 'neutral',
+    prevEmotion: 'neutral',
+    transitionStart: 0,
+    transitionDur: 350,
+    // look-at: normalized -1..1
+    targetLX: 0, targetLY: 0,
+    lookX: 0, lookY: 0,
+    lastInteract: performance.now(),
+    blink: 0,           // 0 open, 1 closed
+    blinkPhase: 'open', // open | closing | opening
+    nextBlink: 0,
+    blinkStart: 0,
+    blinkDur: 95,
+    shake: 0,           // 0..1
+    flash: 0,           // 0..1, brightness boost
+    redOverride: 0,     // 0..1 mixes red palette over current (for error)
+    talkPhase: 0,
+    breathPhase: 0,
+    sparkles: [],       // greeting twinkles {x,y,life,maxLife,r}
+    eqLevels: [0.3, 0.5, 0.4, 0.6, 0.3, 0.5, 0.4],
+    dotsPhase: 0,
+    surpriseJitter: 0,
+    dpr: Math.max(1, Math.min(2, window.devicePixelRatio || 1)),
+    width: 0, height: 0,
+  };
+
+  const EMOTIONS = [
+    'neutral','listening','thinking','speaking','greeting','surprise','sadness','alert','error','sleep'
+  ];
+  const EMO_LABELS = {
+    neutral: 'NEUTRAL', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING',
+    greeting: 'GREETING', surprise: 'SURPRISE', sadness: 'SADNESS',
+    alert: 'ALERT', error: 'ERROR', sleep: 'SLEEP'
+  };
+  const EMO_TEXT = {
+    neutral:   { q: '', a: '— online —' },
+    listening: { q: '', a: 'listening...' },
+    thinking:  { q: '¿cuál es la velocidad de la luz?', a: 'thinking' },
+    speaking:  { q: '¿cuál es la velocidad de la luz?', a: '299 792 458 m/s en el vacío' },
+    greeting:  { q: '', a: '¡hola, amigo!' },
+    surprise:  { q: '', a: '¡oh!' },
+    sadness:   { q: '', a: 'lo siento mucho...' },
+    alert:     { q: 'incoming :: msg', a: 'tienes una notificación' },
+    error:     { q: '', a: 'error 503 // reintentando' },
+    sleep:     { q: '', a: 'zzz...' },
+  };
+  const PALETTE_FOR = (emo) => {
+    if (emo === 'alert') return PALETTES.amber;
+    if (emo === 'error') return PALETTES.red;
+    return PALETTES[state.paletteKey] || PALETTES.cyan;
+  };
+
+  // ---------- Canvas setup ----------
+  const canvas = document.getElementById('face');
+  const ctx = canvas.getContext('2d');
+  const canvasGlow = document.getElementById('faceGlow');
+  const ctxGlow = canvasGlow.getContext('2d');
+  const canvasFar = document.getElementById('faceFar');
+  const ctxFar = canvasFar.getContext('2d');
+
+  let COLS = 0, ROWS = 0;
+  let leds; // Float32Array
+
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    state.width = w; state.height = h;
+    const dpr = state.dpr;
+    for (const cv of [canvas, canvasGlow, canvasFar]) {
+      cv.width  = Math.floor(w * dpr);
+      cv.height = Math.floor(h * dpr);
+      cv.style.width = w + 'px';
+      cv.style.height = h + 'px';
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctxGlow.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctxFar.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Compute grid that covers viewport
+    const cell = state.cell;
+    const gap = Math.max(1, Math.round(cell * 0.2));
+    const step = cell + gap;
+    COLS = Math.ceil(w / step) + 2;
+    ROWS = Math.ceil(h / step) + 2;
+    leds = new Float32Array(COLS * ROWS);
+  }
+  window.addEventListener('resize', resize);
+
+  // ---------- LED helpers ----------
+  function clearLeds() { leds.fill(0); }
+  function setLed(c, r, b) {
+    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+    const i = r * COLS + c;
+    if (b > leds[i]) leds[i] = b;
+  }
+  function setLedExact(c, r, b) {
+    if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+    leds[r * COLS + c] = b;
+  }
+  // Punches a dark hole in already-lit LEDs (for pupils)
+  function punchPupil(cx, cy, rx, ry, darkLevel) {
+    if (rx <= 0 || ry <= 0) return;
+    const minC = Math.floor(cx - rx - 0.5), maxC = Math.ceil(cx + rx + 0.5);
+    const minR = Math.floor(cy - ry - 0.5), maxR = Math.ceil(cy + ry + 0.5);
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        const nx = (c - cx) / rx, ny = (r - cy) / ry;
+        if (nx*nx + ny*ny <= 1.0) {
+          if (c >= 0 && c < COLS && r >= 0 && r >= 0 && r < ROWS) {
+            const i = r * COLS + c;
+            if (leds[i] > 0.2) leds[i] = Math.min(leds[i], darkLevel);
+          }
+        }
+      }
+    }
+  }
+
+  function fillEllipse(cx, cy, rx, ry, b) {
+    if (rx <= 0 || ry <= 0) return;
+    const minC = Math.floor(cx - rx - 0.5), maxC = Math.ceil(cx + rx + 0.5);
+    const minR = Math.floor(cy - ry - 0.5), maxR = Math.ceil(cy + ry + 0.5);
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        const nx = (c + 0.0 - cx) / rx;
+        const ny = (r + 0.0 - cy) / ry;
+        const d2 = nx*nx + ny*ny;
+        if (d2 <= 1.0) {
+          // crisp interior, soft 1-pixel edge fringe
+          const edge = d2 > 0.78 ? (1 - (d2 - 0.78) / 0.22) : 1;
+          setLed(c, r, b * Math.max(0.55, edge));
+        }
+      }
+    }
+  }
+  function ringEllipse(cx, cy, rx, ry, thickness, b) {
+    if (rx <= 0 || ry <= 0) return;
+    const rx2 = rx - thickness, ry2 = ry - thickness;
+    const minC = Math.floor(cx - rx - 0.5), maxC = Math.ceil(cx + rx + 0.5);
+    const minR = Math.floor(cy - ry - 0.5), maxR = Math.ceil(cy + ry + 0.5);
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        const nx = (c - cx) / rx, ny = (r - cy) / ry;
+        const d2 = nx*nx + ny*ny;
+        const inOuter = d2 <= 1.0;
+        const inInner = rx2 > 0 && ry2 > 0
+          ? ((c - cx)/rx2)**2 + ((r - cy)/ry2)**2 <= 1.0
+          : false;
+        if (inOuter && !inInner) setLed(c, r, b);
+      }
+    }
+  }
+  function smileCurve(cx, cy, width, depth, b, thickness = 2) {
+    // depth > 0 = smile (corners up, middle down), depth < 0 = frown
+    const half = width / 2;
+    const step = 0.35;
+    for (let dx = -half; dx <= half; dx += step) {
+      const t = dx / half;
+      const dy = depth * (1 - t*t);
+      const xc = Math.round(cx + dx);
+      const yc = Math.round(cy + dy);
+      for (let k = 0; k < thickness; k++) {
+        setLed(xc, yc + k, b * (k === 0 ? 1 : 0.85));
+      }
+    }
+  }
+  function flatLine(cx, cy, width, b, thickness = 2) {
+    const half = Math.floor(width / 2);
+    for (let dx = -half; dx <= half; dx++) {
+      for (let k = 0; k < thickness; k++) {
+        setLed(cx + dx, cy + k, b * (k === 0 ? 1 : 0.85));
+      }
+    }
+  }
+  function eyebrowArc(cx, cy, width, depth, thickness, b) {
+    // upward "^" arc — depth > 0 means peak is up (smaller y)
+    const half = width / 2;
+    const step = 0.3;
+    for (let dx = -half; dx <= half; dx += step) {
+      const t = dx / half;
+      const dy = -depth * (1 - t*t);
+      const xc = Math.round(cx + dx);
+      const yc = Math.round(cy + dy);
+      for (let k = 0; k < thickness; k++) {
+        setLed(xc, yc + k, b * (k === 0 ? 1 : 0.9));
+      }
+    }
+  }
+
+  // Pixel-art "thinking mouth" — small asymmetric smirk that curls up on the right.
+  // Pairs with the raised eyebrow to read as "hmm 🤔".
+  const THINKING_MOUTH = [
+    "......##",   // right corner curls upward
+    ".....##.",
+    "##..##..",   // body of the mouth
+    "####....",   // thicker left side (pursed)
+  ];
+  function drawThinkingMouth(cx, cy, b, t) {
+    // subtle breath/pulse
+    const pulse = 0.88 + 0.12 * Math.sin(t * 0.004);
+    const ROWS_Q = THINKING_MOUTH.length;
+    const COLS_Q = THINKING_MOUTH[0].length;
+    for (let r = 0; r < ROWS_Q; r++) {
+      const row = THINKING_MOUTH[r];
+      for (let c = 0; c < COLS_Q; c++) {
+        if (row[c] !== '#') continue;
+        const dx = c - (COLS_Q - 1) / 2;
+        setLed(Math.round(cx + dx), Math.round(cy + r), b * pulse);
+      }
+    }
+  }
+
+  function drawX(cx, cy, size, b) {
+    for (let i = -size; i <= size; i++) {
+      setLed(cx + i, cy + i, b);
+      setLed(cx + i, cy - i, b);
+      setLed(cx + i + 1, cy + i, b * 0.7);
+      setLed(cx + i, cy + i + 1, b * 0.7);
+    }
+  }
+
+  // 5-finger open hand for the greeting wave — pixel art (matches reference)
+  // 4 separated fingers on top, thumb sticks out to the side, wide palm tapering to wrist.
+  const GREETING_HAND = [
+    ".#.#.#.#.",   // 4 fingertips: index / middle / ring / pinky
+    ".#.#.#.#.",   // fingers
+    ".#.#.#.#.",   // fingers
+    "#.#.#.#.#",   // thumb tip appears on the left
+    "#########",   // knuckles / top of palm
+    "#########",   // palm
+    ".#######.",   // palm
+    "..#####..",   // palm narrowing
+    "...###...",   // wrist
+  ];
+  function drawHand(cx, cy, b, wavePhase) {
+    // Pivot is at (cx, cy) — the wrist. Hand extends upward.
+    const angle = Math.sin(wavePhase * Math.PI * 2) * 0.38; // ~±22° wave
+    const cosA = Math.cos(angle), sinA = Math.sin(angle);
+    const ROWS_H = GREETING_HAND.length;
+    const COLS_H = GREETING_HAND[0].length;
+    for (let r = 0; r < ROWS_H; r++) {
+      const row = GREETING_HAND[r];
+      for (let c = 0; c < COLS_H; c++) {
+        if (row[c] !== '#') continue;
+        const dx = c - (COLS_H - 1) / 2; // center horizontally
+        const dy = r - (ROWS_H - 1);     // bottom row sits at dy=0 (pivot)
+        const rx = dx * cosA - dy * sinA;
+        const ry = dx * sinA + dy * cosA;
+        setLed(Math.round(cx + rx), Math.round(cy + ry), b);
+      }
+    }
+  }
+
+  function drawZigzag(cx, cy, width, b) {
+    // /\/\/\ across width
+    const half = Math.floor(width/2);
+    let y = 0;
+    for (let x = -half; x <= half; x++) {
+      const phase = ((x + half) % 4);
+      y = phase < 2 ? 0 : -1;
+      setLed(cx + x, cy + y, b);
+      if (phase === 1 || phase === 3) setLed(cx + x, cy + y - 1, b * 0.7);
+    }
+  }
+
+  function drawDots(cx, cy, b, phase) {
+    // ... animated mouth
+    const positions = [-4, 0, 4];
+    for (let i = 0; i < 3; i++) {
+      const active = (Math.floor(phase) % 3) >= i ? 1 : 0.25;
+      const bb = b * (0.4 + 0.6 * active);
+      setLed(cx + positions[i],     cy, bb);
+      setLed(cx + positions[i] + 1, cy, bb);
+      setLed(cx + positions[i],     cy + 1, bb * 0.85);
+      setLed(cx + positions[i] + 1, cy + 1, bb * 0.85);
+    }
+  }
+
+  // ---------- Emotion drawers ----------
+  // All use a face center (fcx, fcy) in LED units and look offset (ox, oy)
+  function drawNeutral(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    const rx = 5.5, ry = 5.5 * (1 - blink * 0.92);
+    const b = 1.0 * alpha;
+    fillEllipse(fcx - 13 + ox * 0.8, fcy - 2 + oy * 0.6, rx, Math.max(0.3, ry), b);
+    fillEllipse(fcx + 13 + ox * 0.8, fcy - 2 + oy * 0.6, rx, Math.max(0.3, ry), b);
+    smileCurve(fcx + ox * 0.2, fcy + 9 + oy * 0.2, 20, 3.2, 0.95 * alpha, 2);
+  }
+
+  function drawListening(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.005);
+    // big attentive round eyes with dark pupil
+    const rx = 6, ry = 6 * (1 - blink * 0.92);
+    const b = (0.95 + 0.05 * pulse) * alpha;
+    fillEllipse(fcx - 13 + ox * 0.8, fcy - 1 + oy * 0.6, rx, Math.max(0.3, ry), b);
+    fillEllipse(fcx + 13 + ox * 0.8, fcy - 1 + oy * 0.6, rx, Math.max(0.3, ry), b);
+    if (blink < 0.5) {
+      punchPupil(fcx - 13 + ox * 2.2, fcy - 1 + oy * 1.8, 1.5, 1.5, 0.06);
+      punchPupil(fcx + 13 + ox * 2.2, fcy - 1 + oy * 1.8, 1.5, 1.5, 0.06);
+    }
+    // attentive "eyebrow" arcs floating above each eye, like halos
+    // detached from the eye, made of a thin curved dotted line
+    const browLift = 1 + Math.sin(t * 0.005) * 0.4; // gentle bobbing
+    const browY = fcy - 8 - browLift;
+    const browB = (0.7 + 0.25 * pulse) * alpha;
+    eyebrowArc(fcx - 13, browY + 1.5, 12, 2, 1, browB);
+    eyebrowArc(fcx + 13, browY + 1.5, 12, 2, 1, browB);
+
+    // small flat dash mouth
+    flatLine(Math.round(fcx + ox * 0.2), Math.round(fcy + 11 + oy * 0.2), 10, 0.95 * alpha, 2);
+
+    // "listening" indicator to the right \u2014 two animated vertical bars (like sound coming in)
+    const ix = Math.round(fcx + 24);
+    const iy = Math.round(fcy - 1);
+    // bar A (taller, animates with EQ level 2)
+    const aH = 2 + Math.round(state.eqLevels[2] * 2.5);
+    for (let k = 0; k < aH; k++) setLed(ix, iy - k + 1, 0.9 * alpha);
+    // bar B (shorter, animates with EQ level 4, offset right)
+    const bH = 1 + Math.round(state.eqLevels[4] * 2);
+    for (let k = 0; k < bH; k++) setLed(ix + 2, iy - k + 1, 0.85 * alpha);
+    // tiny dot below the bars (the "drip")
+    setLed(ix + 1, iy + Math.round(2 + Math.sin(t * 0.006)), 0.6 * alpha);
+  }
+
+  function drawThinking(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    // Pupil drifts subtly upper-right
+    const pupilOX = 1.6 + Math.sin(t * 0.0008) * 0.5;
+    const pupilOY = -1.5 + Math.cos(t * 0.0006) * 0.4;
+
+    // Full round eyes
+    const rx = 6, ry = 6 * (1 - blink * 0.92);
+    const b = 1.0 * alpha;
+    fillEllipse(fcx - 13, fcy - 1, rx, Math.max(0.3, ry), b);
+    fillEllipse(fcx + 13, fcy - 1, rx, Math.max(0.3, ry), b);
+
+    // Dark pupils punched in the upper-right of each eye
+    if (blink < 0.5) {
+      punchPupil(fcx - 13 + pupilOX, fcy - 1 + pupilOY, 1.5, 1.5, 0.05);
+      punchPupil(fcx + 13 + pupilOX, fcy - 1 + pupilOY, 1.5, 1.5, 0.05);
+    }
+
+    // ===== Raised eyebrow over the RIGHT eye =====
+    // Subtle "lift" animation so it feels alive
+    const browLift = Math.sin(t * 0.0022) * 0.4;
+    const browY = Math.round(fcy - 9 + browLift);
+    const browCX = fcx + 13;
+    // Detached arc/dash floating above the right eye — slanted up toward outer
+    const browB = 1.0 * alpha;
+    // dashes that slope up to the right (raised at outer edge)
+    setLed(Math.round(browCX - 4), browY + 1, browB);
+    setLed(Math.round(browCX - 3), browY + 1, browB);
+    setLed(Math.round(browCX - 2), browY,     browB);
+    setLed(Math.round(browCX - 1), browY,     browB);
+    setLed(Math.round(browCX + 1), browY - 1, browB);
+    setLed(Math.round(browCX + 2), browY - 1, browB);
+    setLed(Math.round(browCX + 3), browY - 2, browB);
+    setLed(Math.round(browCX + 4), browY - 2, browB);
+
+    // ===== Pensive mouth below the face =====
+    drawThinkingMouth(Math.round(fcx), Math.round(fcy + 7), 1.0 * alpha, t);
+
+    // ===== Thinking hand at the "chin" (below the mouth) =====
+    // Tiny pulse/bob to suggest "stroking chin"
+    const handBob = Math.round(Math.sin(t * 0.003) * 0.5);
+    drawThinkingHand(Math.round(fcx + 1), Math.round(fcy + 17 + handBob), 1.0 * alpha);
+  }
+
+  // Pixel-art "thinking hand" — a curled fist with the index finger pointing up,
+  // touching where the chin would be. Reads like the 🤔 emoji at low resolution.
+  const THINKING_HAND = [
+    "...##..",   // index fingertip
+    "...##..",   // index finger
+    "..####.",   // index meets curled fingers
+    ".######",   // knuckles row 1
+    "#######",   // knuckles row 2 (thumb sticks out left)
+    ".######",   // palm
+    "..####.",   // wrist
+    "...##..",   // wrist taper
+  ];
+  function drawThinkingHand(cx, cy, b) {
+    const ROWS_H = THINKING_HAND.length;
+    const COLS_H = THINKING_HAND[0].length;
+    for (let r = 0; r < ROWS_H; r++) {
+      const row = THINKING_HAND[r];
+      for (let c = 0; c < COLS_H; c++) {
+        if (row[c] !== '#') continue;
+        const dx = c - (COLS_H - 1) / 2;
+        const dy = r; // top row at cy, hand extends downward
+        setLed(Math.round(cx + dx), Math.round(cy + dy), b);
+      }
+    }
+  }
+
+  function drawSpeaking(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    const rx = 5.5, ry = 5.5 * (1 - blink * 0.92);
+    const b = 1.05 * alpha;
+    fillEllipse(fcx - 13 + ox * 0.8, fcy - 2 + oy * 0.6, rx, Math.max(0.3, ry), b);
+    fillEllipse(fcx + 13 + ox * 0.8, fcy - 2 + oy * 0.6, rx, Math.max(0.3, ry), b);
+    // mouth animates: open ellipse pulsing
+    const mw = 7, mh = 1.4 + 2.2 * Math.abs(Math.sin(t * 0.012));
+    fillEllipse(fcx, fcy + 10, mw, mh, 0.95 * alpha);
+  }
+
+  function drawGreeting(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    // happy eye arcs ^ ^ — thin, taller for readability
+    const arcOff = blink * 1.2;
+    eyebrowArc(fcx - 13, fcy + 1 + arcOff, 12, 4.5, 2, 1.0 * alpha);
+    eyebrowArc(fcx + 13, fcy + 1 + arcOff, 12, 4.5, 2, 1.0 * alpha);
+    // big smile
+    smileCurve(fcx, fcy + 9, 26, 4.5, 1.0 * alpha, 2);
+    // little corner bumps that tilt up
+    setLed(Math.round(fcx - 13), Math.round(fcy + 8), 0.85 * alpha);
+    setLed(Math.round(fcx + 13), Math.round(fcy + 8), 0.85 * alpha);
+
+    // waving hand to the right of the smile
+    const wavePhase = (t * 0.0014) % 1;
+    drawHand(Math.round(fcx + 22), Math.round(fcy + 14), 1.0 * alpha, wavePhase);
+  }
+
+  function drawSurprise(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    const jit = state.surpriseJitter;
+    const jx = (Math.random() - 0.5) * jit;
+    const jy = (Math.random() - 0.5) * jit;
+    const ry = 7.5 * (1 - blink * 0.95);
+    fillEllipse(fcx - 14 + ox * 0.4 + jx, fcy - 1 + oy * 0.4 + jy, 7.5, Math.max(0.3, ry), 1.0 * alpha);
+    fillEllipse(fcx + 14 + ox * 0.4 + jx, fcy - 1 + oy * 0.4 + jy, 7.5, Math.max(0.3, ry), 1.0 * alpha);
+    if (blink < 0.5) {
+      punchPupil(fcx - 14 + ox * 1.5, fcy - 1 + oy * 1.4, 1.8, 1.8, 0.08);
+      punchPupil(fcx + 14 + ox * 1.5, fcy - 1 + oy * 1.4, 1.8, 1.8, 0.08);
+    }
+    // big open O mouth
+    ringEllipse(fcx, fcy + 11, 5, 5, 2, 1.0 * alpha);
+  }
+
+  function drawSadness(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    // Drooping eyes: ellipse but tilted; we'll fake it by dropping outer rows
+    const sag = 0.7;
+    const drawSadEye = (ecx, ecy, outerSide) => {
+      const rx = 5, ry = 5 * (1 - blink * 0.92);
+      const minC = Math.floor(ecx - rx - 0.5), maxC = Math.ceil(ecx + rx + 0.5);
+      const minR = Math.floor(ecy - ry - 0.5), maxR = Math.ceil(ecy + ry + 0.5);
+      for (let r = minR; r <= maxR; r++) {
+        for (let c = minC; c <= maxC; c++) {
+          const nx = (c - ecx) / rx;
+          const tiltDy = nx * outerSide * sag; // shifts upper-edge based on side
+          const ny = (r - ecy + tiltDy) / ry;
+          const d2 = nx*nx + ny*ny;
+          if (d2 <= 1.0) {
+            // dim the top
+            const topness = (ecy - r - tiltDy) / ry;
+            const brightness = topness > 0.3 ? 0.15 : 1.0;
+            setLed(c, r, brightness * 0.85 * alpha);
+          }
+        }
+      }
+    };
+    drawSadEye(fcx - 13, fcy - 1, +1); // left eye, outer is left -> droops left
+    drawSadEye(fcx + 13, fcy - 1, -1); // right eye, outer is right -> droops right
+    // frown
+    smileCurve(fcx, fcy + 10, 16, -3.0, 0.75 * alpha, 2);
+  }
+
+  function drawAlert(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.008);
+    const ry = 5.8 * (1 - blink * 0.92);
+    const b = (0.95 + 0.05 * pulse) * alpha;
+    fillEllipse(fcx - 13 + ox * 0.8, fcy - 2 + oy * 0.6, 5.8, Math.max(0.3, ry), b);
+    fillEllipse(fcx + 13 + ox * 0.8, fcy - 2 + oy * 0.6, 5.8, Math.max(0.3, ry), b);
+    flatLine(Math.round(fcx), Math.round(fcy + 10), 10, 0.85 * alpha, 2);
+    // little ! dot
+    setLed(Math.round(fcx), Math.round(fcy + 12), 0.85 * alpha);
+    // pulse ring
+    const ringR = 22 + pulse * 3;
+    ringEllipse(fcx, fcy + 3, ringR, ringR * 0.65, 1, 0.28 * alpha * pulse);
+  }
+
+  function drawError(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    const ry = 5.5 * (1 - blink * 0.92);
+    fillEllipse(fcx - 13, fcy - 2, 5.5, Math.max(0.3, ry), 1.0 * alpha);
+    fillEllipse(fcx + 13, fcy - 2, 5.5, Math.max(0.3, ry), 1.0 * alpha);
+    if (blink < 0.5) {
+      punchPupil(fcx - 13, fcy - 2, 1.4, 1.4, 0.08);
+      punchPupil(fcx + 13, fcy - 2, 1.4, 1.4, 0.08);
+    }
+    // X mouth
+    drawX(Math.round(fcx), Math.round(fcy + 10), 3, 0.95 * alpha);
+  }
+
+  function drawSleep(fcx, fcy, ox, oy, blink, t, alpha=1) {
+    const pulse = 0.6 + 0.4 * Math.sin(t * 0.002);
+    // closed eyes as horizontal dashes
+    for (let dx = -4; dx <= 4; dx++) {
+      setLed(Math.round(fcx - 13) + dx, Math.round(fcy - 2), pulse * 0.9 * alpha);
+      setLed(Math.round(fcx + 13) + dx, Math.round(fcy - 2), pulse * 0.9 * alpha);
+      setLed(Math.round(fcx - 13) + dx, Math.round(fcy - 1), pulse * 0.45 * alpha);
+      setLed(Math.round(fcx + 13) + dx, Math.round(fcy - 1), pulse * 0.45 * alpha);
+    }
+    // little z's drifting up
+    const drift = Math.sin(t * 0.0015) * 0.6;
+    const zx = Math.round(fcx + 19), zy = Math.round(fcy - 11 + drift);
+    const zb = 0.7 * alpha * pulse;
+    for (let i = 0; i < 4; i++) {
+      setLed(zx + i, zy, zb);
+      setLed(zx + i, zy + 3, zb);
+      setLed(zx + (3 - i), zy + i, zb);
+    }
+  }
+
+  const DRAWERS = {
+    neutral: drawNeutral, listening: drawListening, thinking: drawThinking,
+    speaking: drawSpeaking, greeting: drawGreeting, surprise: drawSurprise,
+    sadness: drawSadness, alert: drawAlert, error: drawError, sleep: drawSleep,
+  };
+
+  // ---------- Main draw ----------
+  function drawFace(t) {
+    clearLeds();
+    const fcx = COLS / 2;
+    const fcy = ROWS / 2 + Math.sin(state.breathPhase) * 0.35; // subtle breathing float
+    const ox = state.lookX * 1.8;
+    const oy = state.lookY * 1.5;
+
+    // transition lerp between prev and current
+    const tprog = Math.min(1, (t - state.transitionStart) / state.transitionDur);
+    const ease = tprog < 0.5 ? 2 * tprog * tprog : 1 - Math.pow(-2 * tprog + 2, 2) / 2;
+    if (state.prevEmotion !== state.emotion && ease < 1) {
+      DRAWERS[state.prevEmotion](fcx, fcy, ox, oy, state.blink, t, 1 - ease);
+      DRAWERS[state.emotion](fcx, fcy, ox, oy, state.blink, t, ease);
+    } else {
+      DRAWERS[state.emotion](fcx, fcy, ox, oy, state.blink, t, 1);
+    }
+
+    // sparkles overlay for greeting
+    if (state.emotion === 'greeting') {
+      for (const s of state.sparkles) {
+        const a = (s.life / s.maxLife);
+        const b = Math.sin(a * Math.PI);
+        const x = Math.round(s.x), y = Math.round(s.y);
+        setLed(x, y, b);
+        setLed(x + 1, y, b * 0.6); setLed(x - 1, y, b * 0.6);
+        setLed(x, y + 1, b * 0.6); setLed(x, y - 1, b * 0.6);
+      }
+    }
+  }
+
+  // ---------- Render to canvases ----------
+  function render(t) {
+    const w = state.width, h = state.height;
+    const cell = state.cell;
+    const gap = Math.max(1, Math.round(cell * 0.2));
+    const step = cell + gap;
+    const gridW = COLS * step;
+    const gridH = ROWS * step;
+    const offX = (w - gridW) / 2;
+    const offY = (h - gridH) / 2;
+    const shakeX = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 6 : 0;
+    const shakeY = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 6 : 0;
+
+    const pal = PALETTE_FOR(state.emotion);
+
+    // background plate (very dim) — only on sharp canvas
+    ctx.clearRect(0, 0, w, h);
+    ctxGlow.clearRect(0, 0, w, h);
+    ctxFar.clearRect(0, 0, w, h);
+
+    const ambient = 0.045 + (state.emotion === 'sleep' ? -0.02 : 0);
+    const flashBoost = state.flash * 0.35;
+
+    const radius = Math.max(1, cell * 0.18);
+
+    // First pass: dim background grid (sharp canvas only)
+    ctx.fillStyle = `rgb(${pal.far[0]},${pal.far[1]},${pal.far[2]})`;
+    ctx.globalAlpha = 0.18;
+    for (let r = 0; r < ROWS; r++) {
+      const y = offY + r * step + shakeY;
+      for (let c = 0; c < COLS; c++) {
+        const x = offX + c * step + shakeX;
+        roundRect(ctx, x, y, cell, cell, radius);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Second pass: lit LEDs on sharp + glow + far
+    for (let r = 0; r < ROWS; r++) {
+      const y = offY + r * step + shakeY;
+      for (let c = 0; c < COLS; c++) {
+        const ledB = leds[r * COLS + c];
+        // Flash only boosts already-lit LEDs, not the dim background
+        const b = ledB + ambient + (ledB > 0.1 ? flashBoost : 0);
+        if (b <= 0.06) continue;
+        const x = offX + c * step + shakeX;
+        const bb = Math.min(1.3, b);
+
+        // mix color based on intensity
+        let rgb;
+        if (bb < 0.4) {
+          rgb = mix(pal.dim, pal.mid, bb / 0.4);
+        } else if (bb < 0.9) {
+          rgb = mix(pal.mid, pal.core, (bb - 0.4) / 0.5);
+        } else {
+          rgb = pal.core;
+        }
+
+        // sharp
+        ctx.fillStyle = `rgb(${rgb[0]|0},${rgb[1]|0},${rgb[2]|0})`;
+        roundRect(ctx, x, y, cell, cell, radius);
+        ctx.fill();
+
+        // glow only for brighter ones
+        if (b > 0.25) {
+          const glowA = Math.min(1, b) * state.glow;
+          ctxGlow.fillStyle = `rgba(${rgb[0]|0},${rgb[1]|0},${rgb[2]|0},${glowA})`;
+          ctxGlow.fillRect(x - cell * 0.2, y - cell * 0.2, cell * 1.4, cell * 1.4);
+        }
+        // far / bloom only for very bright
+        if (b > 0.55) {
+          const farA = Math.min(1, (b - 0.5) * 1.8) * state.glow * 0.7;
+          ctxFar.fillStyle = `rgba(${pal.core[0]|0},${pal.core[1]|0},${pal.core[2]|0},${farA})`;
+          ctxFar.fillRect(x - cell, y - cell, cell * 3, cell * 3);
+        }
+      }
+    }
+  }
+
+  function mix(a, b, t) {
+    t = Math.max(0, Math.min(1, t));
+    return [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+  }
+
+  function roundRect(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  // ---------- Animation loop ----------
+  let last = performance.now();
+  let fps = 0, fpsAcc = 0, fpsCount = 0, fpsTimer = 0;
+  let demoTimer = 0, demoIdx = 0;
+
+  function tick(now) {
+    const dt = Math.min(50, now - last);
+    last = now;
+    fpsAcc += 1000 / dt; fpsCount++;
+    fpsTimer += dt;
+    if (fpsTimer > 500) {
+      fps = Math.round(fpsAcc / fpsCount);
+      document.getElementById('fps').textContent = fps + 'FPS';
+      fpsAcc = 0; fpsCount = 0; fpsTimer = 0;
+    }
+
+    // Ease look toward target
+    const lerp = 1 - Math.exp(-dt / 140);
+    state.lookX += (state.targetLX - state.lookX) * lerp;
+    state.lookY += (state.targetLY - state.lookY) * lerp;
+
+    // If no interaction for a while, drift back to center
+    if (now - state.lastInteract > 1800) {
+      state.targetLX += (0 - state.targetLX) * 0.02;
+      state.targetLY += (0 - state.targetLY) * 0.02;
+    }
+
+    // (No emotion-specific look override — thinking's pupils are drawn upper-right directly)
+
+    // Breathing
+    const breathSpeed = state.emotion === 'sleep' ? 0.0009 : 0.0018;
+    state.breathPhase = now * breathSpeed;
+
+    // Blinks (skip during certain emotions)
+    const noBlink = state.emotion === 'sleep' || state.emotion === 'greeting';
+    if (!noBlink) {
+      if (state.blinkPhase === 'open') {
+        if (now > state.nextBlink && state.nextBlink !== 0) {
+          state.blinkPhase = 'closing';
+          state.blinkStart = now;
+        } else if (state.nextBlink === 0) {
+          const slow = state.emotion === 'sadness' ? 2.0 : 1.0;
+          state.nextBlink = now + (2500 + Math.random() * 4500) * slow;
+        }
+      } else if (state.blinkPhase === 'closing') {
+        const p = Math.min(1, (now - state.blinkStart) / state.blinkDur);
+        // ease-in cubic
+        state.blink = p * p;
+        if (p >= 1) {
+          state.blinkPhase = 'opening';
+          state.blinkStart = now;
+        }
+      } else if (state.blinkPhase === 'opening') {
+        const p = Math.min(1, (now - state.blinkStart) / state.blinkDur);
+        // ease-out cubic
+        const inv = 1 - p;
+        state.blink = inv * inv;
+        if (p >= 1) {
+          state.blinkPhase = 'open';
+          state.blink = 0;
+          state.blinkDur = 95;
+          const slow = state.emotion === 'sadness' ? 2.0 : 1.0;
+          state.nextBlink = now + (2500 + Math.random() * 4500) * slow;
+        }
+      }
+    } else {
+      state.blink = 0;
+      state.nextBlink = 0;
+    }
+
+    // Shake decay
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 0.0028);
+    if (state.flash > 0) state.flash = Math.max(0, state.flash - dt * 0.0018);
+    if (state.surpriseJitter > 0) state.surpriseJitter = Math.max(0, state.surpriseJitter - dt * 0.0012);
+
+    // EQ levels evolve
+    if (state.emotion === 'listening') {
+      for (let i = 0; i < state.eqLevels.length; i++) {
+        const tgt = 0.3 + Math.abs(Math.sin(now * 0.004 + i * 0.7) * 0.7);
+        state.eqLevels[i] += (tgt - state.eqLevels[i]) * 0.15;
+      }
+    } else {
+      for (let i = 0; i < state.eqLevels.length; i++) state.eqLevels[i] *= 0.92;
+    }
+
+    // Sparkles for greeting
+    if (state.emotion === 'greeting') {
+      if (Math.random() < 0.18) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 14 + Math.random() * 8;
+        state.sparkles.push({
+          x: COLS/2 + Math.cos(angle) * dist,
+          y: ROWS/2 + Math.sin(angle) * dist * 0.6,
+          life: 0, maxLife: 500 + Math.random() * 400,
+        });
+      }
+    }
+    for (const s of state.sparkles) s.life += dt;
+    state.sparkles = state.sparkles.filter(s => s.life < s.maxLife);
+
+    // Auto-demo
+    if (state.autoDemo) {
+      demoTimer += dt;
+      if (demoTimer > 3200) {
+        demoTimer = 0;
+        demoIdx = (demoIdx + 1) % EMOTIONS.length;
+        setEmotion(EMOTIONS[demoIdx]);
+      }
+    }
+
+    drawFace(now);
+    render(now);
+    document.getElementById('lookCoord').textContent =
+      `x:${(state.targetLX*0.5+0.5).toFixed(2)} y:${(state.targetLY*0.5+0.5).toFixed(2)}`;
+
+    requestAnimationFrame(tick);
+  }
+
+  // ---------- Input ----------
+  function setLookFromNormalized(nx, ny) {
+    // nx, ny in 0..1; convert to -1..1
+    state.targetLX = Math.max(-1, Math.min(1, nx * 2 - 1));
+    state.targetLY = Math.max(-1, Math.min(1, ny * 2 - 1));
+    state.lastInteract = performance.now();
+  }
+  // public-ish API (would be wired to WebSocket in real deployment)
+  window.faceLookAt = setLookFromNormalized;
+  window.faceSetEmotion = setEmotion;
+  window.faceDebugData = function(imageB64, metricsJson) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'face_debug', image: imageB64, metrics: JSON.parse(metricsJson) }));
+    }
+  };
+
+  window.addEventListener('mousemove', (e) => {
+    setLookFromNormalized(e.clientX / window.innerWidth, e.clientY / window.innerHeight);
+  });
+  window.addEventListener('touchmove', (e) => {
+    if (e.touches.length) {
+      const t = e.touches[0];
+      setLookFromNormalized(t.clientX / window.innerWidth, t.clientY / window.innerHeight);
+    }
+  }, { passive: true });
+  window.addEventListener('mouseleave', () => {
+    state.targetLX = 0; state.targetLY = 0;
+  });
+
+  // ---------- Server override state ----------
+  let serverOverrideActive = false;
+
+  // ---------- Emotion setter ----------
+  function setEmotion(e) {
+    if (!DRAWERS[e]) return;
+    if (e === state.emotion) return;
+    state.prevEmotion = state.emotion;
+    state.emotion = e;
+    state.transitionStart = performance.now();
+    // Side effects
+    if (e === 'surprise') { state.flash = 1.0; state.surpriseJitter = 0.6; }
+    if (e === 'error') { state.shake = 1.0; state.flash = 0.6; }
+    if (e === 'alert') { state.flash = 0.5; }
+    if (e === 'greeting') { state.flash = 0.4; }
+
+    // Update HUD label & text
+    document.getElementById('emotionLabel').textContent = EMO_LABELS[e];
+    if (!serverOverrideActive) {
+      const eqt = EMO_TEXT[e];
+      setText(eqt.q, eqt.a);
+    }
+
+    // Update active button
+    document.querySelectorAll('.emotions button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.emo === e);
+    });
+  }
+
+  function setText(q, a) {
+    const qEl = document.getElementById('qLine');
+    const aEl = document.getElementById('aLine');
+    qEl.style.opacity = '0';
+    aEl.style.opacity = '0';
+    setTimeout(() => {
+      qEl.textContent = q || '';
+      // Speaking gets a typewriter feel
+      if (state.emotion === 'speaking') {
+        aEl.innerHTML = '';
+        let i = 0;
+        const text = a || '';
+        const interval = setInterval(() => {
+          if (state.emotion !== 'speaking') { clearInterval(interval); return; }
+          if (i > text.length) { clearInterval(interval); return; }
+          aEl.innerHTML = text.slice(0, i) + '<span class="cursor"></span>';
+          i++;
+        }, 35);
+      } else {
+        aEl.textContent = a || '';
+      }
+      qEl.style.opacity = '0.65';
+      aEl.style.opacity = '1';
+    }, 180);
+  }
+
+  // ---------- HUD wiring ----------
+  function buildEmotionPicker() {
+    const wrap = document.getElementById('emotionPicker');
+    wrap.innerHTML = '';
+    for (const e of EMOTIONS) {
+      const b = document.createElement('button');
+      b.dataset.emo = e;
+      b.textContent = EMO_LABELS[e];
+      if (e === state.emotion) b.classList.add('active');
+      b.addEventListener('click', () => {
+        state.autoDemo = false;
+        document.getElementById('demoToggle').classList.remove('on');
+        persistTweak({ autoDemo: false });
+        setEmotion(e);
+      });
+      wrap.appendChild(b);
+    }
+  }
+
+  // ---------- Tweaks panel ----------
+  function persistTweak(edits) {
+    try {
+      window.parent.postMessage({ type: '__edit_mode_set_keys', edits }, '*');
+    } catch (e) {}
+  }
+  function buildTweaks() {
+    // swatches
+    const sw = document.getElementById('swatches');
+    sw.innerHTML = '';
+    for (const key of Object.keys(PALETTES)) {
+      const p = PALETTES[key];
+      const b = document.createElement('button');
+      b.className = 'swatch';
+      b.style.background = `rgb(${p.mid[0]},${p.mid[1]},${p.mid[2]})`;
+      b.style.setProperty('--swatch-glow', `rgb(${p.mid[0]},${p.mid[1]},${p.mid[2]})`);
+      b.dataset.key = key;
+      if (key === state.paletteKey) b.classList.add('active');
+      b.addEventListener('click', () => {
+        state.paletteKey = key;
+        document.getElementById('colorName').textContent = p.name;
+        sw.querySelectorAll('.swatch').forEach(el => el.classList.toggle('active', el.dataset.key === key));
+        persistTweak({ primaryColor: key });
+      });
+      sw.appendChild(b);
+    }
+    document.getElementById('colorName').textContent = PALETTES[state.paletteKey].name;
+
+    // cell size
+    const cs = document.getElementById('cellSize');
+    cs.value = state.cell;
+    document.getElementById('cellVal').textContent = state.cell;
+    cs.addEventListener('input', () => {
+      state.cell = +cs.value;
+      document.getElementById('cellVal').textContent = state.cell;
+      resize();
+      persistTweak({ cellSize: state.cell });
+    });
+
+    // glow
+    const gs = document.getElementById('glowSlider');
+    gs.value = state.glow;
+    document.getElementById('glowVal').textContent = Math.round(state.glow * 100) + '%';
+    gs.addEventListener('input', () => {
+      state.glow = +gs.value;
+      document.getElementById('glowVal').textContent = Math.round(state.glow * 100) + '%';
+      persistTweak({ glow: state.glow });
+    });
+
+    // scanlines
+    const st = document.getElementById('scanToggle');
+    const setScan = (on) => {
+      state.scanlinesOn = on;
+      st.classList.toggle('on', on);
+      document.getElementById('scanlines').style.opacity = on ? '1' : '0';
+    };
+    setScan(state.scanlinesOn);
+    st.addEventListener('click', () => {
+      setScan(!state.scanlinesOn);
+      persistTweak({ scanlines: state.scanlinesOn });
+    });
+
+    // demo
+    const dt = document.getElementById('demoToggle');
+    const setDemo = (on) => {
+      state.autoDemo = on;
+      dt.classList.toggle('on', on);
+    };
+    setDemo(state.autoDemo);
+    dt.addEventListener('click', () => {
+      setDemo(!state.autoDemo);
+      persistTweak({ autoDemo: state.autoDemo });
+    });
+  }
+
+  // ---------- Edit-mode protocol ----------
+  const panel = document.getElementById('tweaksPanel');
+  function openPanel() { panel.classList.add('open'); }
+  function closePanel() {
+    panel.classList.remove('open');
+    try { window.parent.postMessage({ type: '__edit_mode_dismissed' }, '*'); } catch(e) {}
+  }
+  document.getElementById('gearBtn').addEventListener('click', () => {
+    panel.classList.contains('open') ? closePanel() : openPanel();
+  });
+  window.addEventListener('message', (e) => {
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === '__activate_edit_mode') openPanel();
+    else if (e.data.type === '__deactivate_edit_mode') panel.classList.remove('open');
+  });
+  document.getElementById('tweaksClose').addEventListener('click', closePanel);
+  try { window.parent.postMessage({ type: '__edit_mode_available' }, '*'); } catch (e) {}
+
+  // ---------- Voice picker ----------
+  const voiceSelect = document.getElementById('voiceSelect');
+  const voiceNameEl = document.getElementById('voiceName');
+  function loadVoices() {
+    fetch('/api/tts/voices').then(r => r.json()).then(data => {
+      voiceSelect.innerHTML = data.voices.map(v =>
+        `<option value="${v.id}"${v.id === data.current ? ' selected' : ''}>${v.label}</option>`
+      ).join('');
+      voiceNameEl.textContent = data.current.toUpperCase();
+    }).catch(() => {});
+  }
+  voiceSelect.addEventListener('change', () => {
+    const voice = voiceSelect.value;
+    voiceNameEl.textContent = voice.toUpperCase();
+    fetch('/api/tts/voice', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({voice})});
+  });
+  document.getElementById('voiceTestBtn').addEventListener('click', () => {
+    const voice = voiceSelect.value;
+    fetch('/api/test/tts', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: 'Hola, esta es mi voz. ¿Te gusta cómo sueno?'})
+    });
+  });
+  loadVoices();
+
+  // ---------- Server integration (TTS, WebSocket, Android bridge) ----------
+  const ALERT_LABELS = { order_ready: 'PEDIDO LISTO', check: 'CUENTA SOLICITADA', presence: 'PRESENCIA REQUERIDA' };
+  let serverOverrideTimer = null;
+  let wsConnected = false;
+  let ws, reconnectDelay = 1000;
+  let alertTimeout = null;
+  let ttsTimeout = null;
+
+  function revertToNeutral() {
+    setEmotion('neutral');
+    serverOverrideActive = false;
+    setText('', '— online —');
+    if (window.AndroidBridge) try { AndroidBridge.onServerEmotion(false); } catch(e) {}
+  }
+
+  function stopSpeaking() {
+    clearTimeout(ttsTimeout);
+    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+    if (currentBlobUrl) { URL.revokeObjectURL(currentBlobUrl); currentBlobUrl = null; }
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    revertToNeutral();
+  }
+
+  function clearHistory() {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'clear_history' }));
+    }
+    stopSpeaking();
+    setText('', 'historial borrado');
+    setTimeout(() => setText('', '— online —'), 2000);
+  }
+
+  function setServerOverride() {
+    serverOverrideActive = true;
+    clearTimeout(serverOverrideTimer);
+    if (window.AndroidBridge) try { AndroidBridge.onServerEmotion(true); } catch(e) {}
+  }
+
+  // TTS — plays server-generated audio (OpenAI gpt-4o-mini-tts), falls back to browser SpeechSynthesis
+  let _audioCtx = null;
+  function ensureAudioUnlocked() {
+    if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (_audioCtx.state === 'suspended') _audioCtx.resume();
+  }
+  let currentAudio = null;
+  let currentBlobUrl = null;
+  function speak(text, audioB64) {
+    ensureAudioUnlocked();
+    clearTimeout(ttsTimeout);
+    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+    if (currentBlobUrl) { URL.revokeObjectURL(currentBlobUrl); currentBlobUrl = null; }
+    if (audioB64) {
+      console.log('[TTS] Got audio base64, length:', audioB64.length);
+      const bin = atob(audioB64);
+      const buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      const blob = new Blob([buf], {type: 'audio/mpeg'});
+      const url = URL.createObjectURL(blob);
+      currentBlobUrl = url;
+      const audio = new Audio(url);
+      currentAudio = audio;
+      let ended = false;
+      const done = () => {
+        if (ended) return;
+        ended = true;
+        currentAudio = null;
+        if (currentBlobUrl) { URL.revokeObjectURL(currentBlobUrl); currentBlobUrl = null; }
+        clearTimeout(ttsTimeout);
+        setTimeout(revertToNeutral, 800);
+      };
+      audio.onended = done;
+      audio.onerror = (e) => { console.error('[TTS] Audio error:', e); done(); };
+      ttsTimeout = setTimeout(done, text.length * 200 + 15000);
+      audio.play().then(() => console.log('[TTS] Playing')).catch((e) => {
+        console.error('[TTS] Play blocked:', e);
+        browserSpeak(text);
+      });
+    } else {
+      console.log('[TTS] No audio data, falling back to browser');
+      browserSpeak(text);
+    }
+  }
+  function browserSpeak(text) {
+    clearTimeout(ttsTimeout);
+    if (!('speechSynthesis' in window)) {
+      ttsTimeout = setTimeout(revertToNeutral, Math.max(text.length * 100, 3000));
+      return;
+    }
+    speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.lang = 'es-MX';
+    const voices = speechSynthesis.getVoices();
+    const voice = voices.find(v => v.lang === 'es-MX') || voices.find(v => v.lang.startsWith('es'));
+    if (voice) utt.voice = voice;
+    utt.rate = 0.95;
+    let ended = false;
+    const done = () => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(ttsTimeout);
+      setTimeout(revertToNeutral, 800);
+    };
+    utt.onend = done;
+    utt.onerror = done;
+    ttsTimeout = setTimeout(done, text.length * 150 + 5000);
+    speechSynthesis.speak(utt);
+  }
+
+  // WebSocket
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws/display`);
+    ws.onopen = () => {
+      reconnectDelay = 1000;
+      wsConnected = true;
+      document.getElementById('emotionPicker').style.display = 'none';
+    };
+    ws.onclose = () => {
+      wsConnected = false;
+      document.getElementById('emotionPicker').style.display = '';
+      setTimeout(connectWS, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+    };
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      clearTimeout(alertTimeout);
+      setServerOverride();
+      switch (msg.type) {
+        case 'listening':
+          setEmotion('listening');
+          setText('', 'listening...');
+          break;
+        case 'thinking':
+          setEmotion('thinking');
+          setText('', 'processing...');
+          break;
+        case 'ai_response_chunk':
+          if (currentEmotion !== 'speaking') setEmotion('speaking');
+          if (msg.text) {
+            const aEl = document.getElementById('answer');
+            if (aEl) aEl.textContent = msg.text;
+          }
+          break;
+        case 'ai_response':
+          setEmotion('speaking');
+          setText(msg.question || '', msg.answer || '');
+          if (msg.detail) {
+            const aEl = document.getElementById('answer');
+            if (aEl && msg.detail) {
+              aEl.textContent = msg.answer + '\n\n' + msg.detail.substring(0, 200);
+            }
+          }
+          if (msg.speak) speak(msg.answer || '', msg.audio || null);
+          else ttsTimeout = setTimeout(revertToNeutral, 6000);
+          break;
+        case 'restaurant_alert':
+          setEmotion('alert');
+          setText('Mesa ' + msg.table, ALERT_LABELS[msg.alert_type] || msg.alert_type);
+          alertTimeout = setTimeout(revertToNeutral, 4000);
+          break;
+        case 'idle':
+          revertToNeutral();
+          break;
+      }
+    };
+  }
+
+  // Activation overlay
+  const activateEl = document.getElementById('activate');
+  if (location.protocol === 'file:') {
+    activateEl.classList.add('hidden');
+  } else if (window.AndroidBridge) {
+    activateEl.classList.add('hidden');
+    document.getElementById('tabletControls').classList.add('visible');
+    connectWS();
+  } else {
+    activateEl.addEventListener('click', () => {
+      activateEl.classList.add('hidden');
+      // Unlock audio context (browser requires user gesture for autoplay)
+      _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      _audioCtx.resume().then(() => {
+        const osc = _audioCtx.createOscillator();
+        osc.connect(_audioCtx.destination);
+        osc.start(); osc.stop(_audioCtx.currentTime + 0.001);
+        console.log('[Audio] Context unlocked');
+      });
+      if ('speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance('');
+        u.volume = 0;
+        speechSynthesis.speak(u);
+      }
+      connectWS();
+    }, { once: true });
+  }
+
+  // ---------- Boot ----------
+  function boot() {
+    resize();
+    buildEmotionPicker();
+    buildTweaks();
+    setEmotion('neutral'); // also sets HUD text
+    // Initial greeting moment
+    setTimeout(() => { /* nothing — keep neutral on boot */ }, 100);
+    requestAnimationFrame(tick);
+  }
+  boot();
+</script>
+</body>
+</html>

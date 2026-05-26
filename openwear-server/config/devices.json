@@ -1,0 +1,26 @@
+{
+  "watch_001": {
+    "name": "Watch 1",
+    "plugin": "assistant",
+    "settings": {
+      "language": "es",
+      "ai_provider": "openai",
+      "ai_model": "gpt-5.4"
+    },
+    "battery": 80,
+    "firmware": "1.0.0"
+  },
+  "watch_8AE464": {
+    "name": "watch_8AE464",
+    "plugin": "assistant",
+    "settings": {
+      "language": "es",
+      "ai_provider": "openai",
+      "ai_model": "gpt-5.4"
+    },
+    "battery": -1,
+    "firmware": "1.0.0",
+    "steps": 0,
+    "_id": "watch_8AE464"
+  }
+}
