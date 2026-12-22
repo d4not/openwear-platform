@@ -1423,7 +1423,9 @@
       browserSpeak(text);
     }
   }
+  let currentUtterance = null;
   function browserSpeak(text) {
+    const readUntil = Date.now() + Math.max(text.length * 80, 4000);  // time to read it if there is no voice
     clearTimeout(ttsTimeout);
     if (!('speechSynthesis' in window)) {
       ttsTimeout = setTimeout(revertToNeutral, Math.max(text.length * 100, 3000));
@@ -1436,12 +1438,12 @@
     const voice = voices.find(v => v.lang === 'es-MX') || voices.find(v => v.lang.startsWith('es'));
     if (voice) utt.voice = voice;
     utt.rate = 0.95;
-    let ended = false;
+    currentUtterance = utt;
     const done = () => {
-      if (ended) return;
-      ended = true;
+      if (currentUtterance !== utt) return;  // finished, or replaced by a newer message
+      currentUtterance = null;
       clearTimeout(ttsTimeout);
-      setTimeout(revertToNeutral, 800);
+      ttsTimeout = setTimeout(revertToNeutral, Math.max(800, readUntil - Date.now()));
     };
     utt.onend = done;
     utt.onerror = done;
@@ -1467,6 +1469,7 @@
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
       clearTimeout(alertTimeout);
+      clearTimeout(ttsTimeout);
       setServerOverride();
       switch (msg.type) {
         case 'listening':

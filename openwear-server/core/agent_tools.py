@@ -5,13 +5,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).parent.parent.parent
 NOTES_PATH = Path(__file__).parent.parent / "notes.txt"
 
-_BLOCKED_NAMES = {".env", ".env.local", ".env.production", "credentials.json"}
+_BLOCKED_NAMES = {".env", ".env.local", ".env.production", "credentials.json", "wifi_networks.json", "chat_history.json", "secrets.h"}
 _BLOCKED_SUFFIXES = {".key", ".pem", ".secret", ".p12"}
 
 
 def _safe_path(path: str) -> Path:
     resolved = (REPO_ROOT / path).resolve()
-    if not str(resolved).startswith(str(REPO_ROOT.resolve())):
+    if not resolved.is_relative_to(REPO_ROOT.resolve()):
         raise ValueError(f"Path outside repo: {path}")
     return resolved
 
@@ -28,7 +28,7 @@ def read_file(path: str, max_lines: int = 100) -> str:
         return f"Blocked: cannot read sensitive file '{p.name}'"
     if not p.is_file():
         return f"Not a file: {path}"
-    lines = p.read_text(errors="replace").splitlines()
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
     total = len(lines)
     truncated = lines[:max_lines]
     text = "\n".join(f"{i+1}: {line}" for i, line in enumerate(truncated))
@@ -75,7 +75,7 @@ def search_files(query: str, file_pattern: str = "*") -> str:
 def save_note(text: str) -> str:
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     entry = f"[{timestamp}] {text}\n"
-    with open(NOTES_PATH, "a") as f:
+    with open(NOTES_PATH, "a", encoding="utf-8") as f:
         f.write(entry)
     return f"Nota guardada: {text[:50]}"
 

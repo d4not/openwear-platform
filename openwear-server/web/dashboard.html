@@ -88,7 +88,7 @@ select, button { background: #0a0a0f; color: #e0e0e0; border: 1px solid #333; pa
 </style>
 </head>
 <body>
-<h1>OpenWear Dashboard</h1>
+<h1>OpenWear Dashboard <a href="/demo" style="font-size:.9rem;color:#4ecdc4;margin-left:1rem">Open demo</a></h1>
 <div class="panels">
   <div class="panel">
     <h2>Devices</h2>
@@ -162,6 +162,7 @@ const logEl = document.getElementById('log');
 const devEl = document.getElementById('devices');
 let ws;
 let reconnectDelay = 1000;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function setConnStatus(connected) {
   const dot = document.getElementById('conn-dot');
@@ -175,7 +176,7 @@ function addLog(text, dir) {
   const cls = dir?.includes('→server') ? 'dir-in'
             : dir?.includes('→display') ? 'dir-display'
             : 'dir-out';
-  d.innerHTML = `<span class="ts">${ts}</span> <span class="${cls}">${dir || ''}</span> ${text.replace(/\n/g, '<br>')}`;
+  d.innerHTML = `<span class="ts">${ts}</span> <span class="${cls}">${esc(dir)}</span> ${esc(text).replace(/\n/g, '<br>')}`;
   logEl.prepend(d);
   if (logEl.children.length > 200) logEl.lastChild.remove();
 }
@@ -204,8 +205,8 @@ function renderDevices(devices) {
   if (!devices || !Object.keys(devices).length) { devEl.innerHTML = '<span class="empty">No devices</span>'; return; }
   devEl.innerHTML = Object.entries(devices).sort(([,a],[,b]) => (b.connected?1:0) - (a.connected?1:0)).map(([id, d]) => `
     <div class="device">
-      <div><span class="dot ${d.connected?'on':'off'}"></span><strong>${d.name||id}</strong>${d.battery!=null?' · '+d.battery+'%':''} · ${d.plugin}</div>
-      <select onchange="deviceAction('${id}',this.value, this)">
+      <div><span class="dot ${d.connected?'on':'off'}"></span><strong>${esc(d.name||id)}</strong>${d.battery!=null?' · '+esc(d.battery)+'%':''} · ${esc(d.plugin)}</div>
+      <select data-id="${esc(id)}" onchange="deviceAction(this.dataset.id,this.value, this)">
         <option value="assistant"${d.plugin==='assistant'?' selected':''}>Assistant</option>
         <option value="restaurant"${d.plugin==='restaurant'?' selected':''}>Restaurant</option>
         ${d.connected?'<option value="_setup">⚙ Settings</option>':''}
@@ -249,7 +250,7 @@ function updateDeviceSelect(devices) {
   const sel = document.getElementById('target-device');
   if (!devices) return;
   sel.innerHTML = Object.entries(devices).map(([id, d]) =>
-    `<option value="${id}">${d.name || id}</option>`
+    `<option value="${esc(id)}">${esc(d.name || id)}</option>`
   ).join('');
 }
 
@@ -265,11 +266,11 @@ function sendAlert(alertType) {
 }
 
 function setMode(id, mode) {
-  fetch(`/api/devices/${id}/mode`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode})});
+  fetch(`/api/devices/${encodeURIComponent(id)}/mode`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode})});
 }
 function deviceAction(id, value, sel) {
   if (value === '_setup') {
-    fetch(`/api/devices/${id}/enter_setup`, {method:'POST'});
+    fetch(`/api/devices/${encodeURIComponent(id)}/enter_setup`, {method:'POST'});
     sel.value = sel.querySelector('option[selected]')?.value || 'assistant';
   } else {
     setMode(id, value);
@@ -390,10 +391,10 @@ function renderWifiNetworks(networks) {
   if (!networks || !Object.keys(networks).length) { el.innerHTML = '<span class="empty">No networks yet — connect a watch to scan</span>'; return; }
   el.innerHTML = Object.entries(networks).sort(([,a],[,b]) => (b.rssi||0) - (a.rssi||0)).map(([ssid, n]) => `
     <div class="wifi-item">
-      <span><span class="ssid">${ssid}</span> <span class="meta">${n.rssi||'?'}dBm</span> <span class="${n.password?'has-pass':'no-pass'}">${n.password?'●':'no pass'}</span></span>
+      <span><span class="ssid">${esc(ssid)}</span> <span class="meta">${esc(n.rssi||'?')}dBm</span> <span class="${n.password?'has-pass':'no-pass'}">${n.password?'●':'no pass'}</span></span>
       <span>
-        <button onclick="editWifiPass('${ssid.replace(/'/g,"\\'")}','${(n.password||'').replace(/'/g,"\\'")}')" title="Set password">🔑</button>
-        <button onclick="deleteWifi('${ssid.replace(/'/g,"\\'")}')" title="Remove">✕</button>
+        <button data-ssid="${esc(ssid)}" data-pass="${esc(n.password)}" onclick="editWifiPass(this.dataset.ssid,this.dataset.pass)" title="Set password">🔑</button>
+        <button data-ssid="${esc(ssid)}" onclick="deleteWifi(this.dataset.ssid)" title="Remove">✕</button>
       </span>
     </div>`).join('');
 }

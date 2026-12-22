@@ -11,13 +11,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-missing = [k for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY") if not os.getenv(k)]
-if missing:
-    print(f"WARNING: Missing environment variables: {', '.join(missing)} (AI features disabled)")
-
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
+from core.access import AccessGuard, enabled
 from core.device_manager import DeviceManager
 from core.plugin_loader import load_plugins
 
@@ -53,21 +50,23 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.add_middleware(AccessGuard)
 
 RECORDINGS_DIR = Path(__file__).parent / "recordings"
 RECORDINGS_DIR.mkdir(exist_ok=True)
 WEB_DIR = Path(__file__).parent / "web"
 WIFI_NETWORKS_PATH = Path(__file__).parent / "config" / "wifi_networks.json"
+WIFI_NETWORKS_PATH.parent.mkdir(exist_ok=True)
 
 
 def _load_wifi_networks() -> dict:
     if WIFI_NETWORKS_PATH.exists():
-        return json.loads(WIFI_NETWORKS_PATH.read_text())
+        return json.loads(WIFI_NETWORKS_PATH.read_text(encoding="utf-8"))
     return {}
 
 
 def _save_wifi_networks(networks: dict):
-    WIFI_NETWORKS_PATH.write_text(json.dumps(networks, indent=2, ensure_ascii=False))
+    WIFI_NETWORKS_PATH.write_text(json.dumps(networks, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def _merge_scanned_networks(scanned: list):
@@ -94,7 +93,7 @@ def _read_env_keys() -> dict[str, str]:
     result = {k: "" for k in MANAGED_KEYS}
     if not ENV_PATH.exists():
         return result
-    for line in ENV_PATH.read_text().splitlines():
+    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
@@ -114,7 +113,7 @@ def _mask_key(value: str) -> str:
 
 
 def _write_env_keys(updates: dict[str, str]):
-    lines = ENV_PATH.read_text().splitlines() if ENV_PATH.exists() else []
+    lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
     updated_keys = set()
     new_lines = []
     for line in lines:
@@ -130,7 +129,7 @@ def _write_env_keys(updates: dict[str, str]):
     for key, value in updates.items():
         if key not in updated_keys:
             new_lines.append(f"{key}={value}")
-    ENV_PATH.write_text("\n".join(new_lines) + "\n")
+    ENV_PATH.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
     for key, value in updates.items():
         os.environ[key] = value
 
@@ -265,8 +264,8 @@ async def ws_watch(ws: WebSocket):
 
                 await broadcast_dashboard({"type": "device_update"})
 
-                # Send saved WiFi networks to watch
-                networks = _load_wifi_networks()
+                # Send saved WiFi networks to watch. Opt-in: anyone who reaches /ws/watch would get them.
+                networks = _load_wifi_networks() if enabled("OPENWEAR_SHARE_WIFI") else {}
                 if networks:
                     wifi_list = [{"ssid": ssid, "pass": info.get("password", "")} for ssid, info in networks.items() if info.get("password") or info.get("open")]
                     if wifi_list:
@@ -380,6 +379,19 @@ async def upload_audio(device_id: str, request: Request):
         await handle_result(result, device_id)
 
     return {"status": "ok", "filename": filename, "size": len(audio_bytes)}
+
+
+@app.post("/api/text/{device_id}")
+async def send_text(device_id: str, request: Request):
+    """Same as /api/audio but with typed text, for testing without a microphone."""
+    text = str((await request.json()).get("text", "")).strip()[:1000]
+    if not text:
+        return {"status": "error", "error": "Text required"}
+    await broadcast_display({"type": "thinking"})
+    device = device_manager.get_device(device_id)
+    device["_id"] = device_id
+    await handle_result(await plugins["assistant"].on_text(device, text), device_id)
+    return {"status": "ok"}
 
 
 @app.post("/api/devices/{device_id}/mode")
@@ -534,15 +546,36 @@ async def face_debug(request: Request):
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard_page():
-    return (WEB_DIR / "dashboard.html").read_text()
+    return (WEB_DIR / "dashboard.html").read_text(encoding="utf-8")
 
 
 @app.get("/display", response_class=HTMLResponse)
 async def display_page():
-    return (WEB_DIR / "display.html").read_text()
+    return (WEB_DIR / "display.html").read_text(encoding="utf-8")
+
+
+@app.get("/demo", response_class=HTMLResponse)
+async def demo_page():
+    return (WEB_DIR / "demo.html").read_text(encoding="utf-8")
 
 
 if __name__ == "__main__":
+    import socket
+    import threading
+    import webbrowser
+
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=9090)
+    host = os.getenv("OPENWEAR_HOST", "127.0.0.1")
+    port = int(os.getenv("OPENWEAR_PORT", "9090"))
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", port)) == 0:
+            sys.exit(f"Port {port} is already in use. Close the other program or set OPENWEAR_PORT.")
+
+    url = f"http://localhost:{port}"
+    ai = [k for k in MANAGED_KEYS if os.getenv(k)]
+    print(f"\n  Demo:      {url}/demo\n  Dashboard: {url}\n  Display:   {url}/display")
+    print(f"  AI:        {', '.join(ai) if ai else 'demo answers (no API keys)'}\n  Stop with Ctrl+C\n")
+    if enabled("OPENWEAR_OPEN"):
+        threading.Timer(1.5, webbrowser.open, [f"{url}/demo"]).start()
+    uvicorn.run(app, host=host, port=port)

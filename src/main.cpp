@@ -44,18 +44,22 @@ enum Screen {
 Mode currentMode = MODE_SETUP;
 Screen currentScreen = SCR_SETUP_WIFI_SCAN;
 
+// --- Private defaults: copy secrets.example.h to secrets.h (gitignored) ---
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.example.h"
+#endif
+
 // --- NVS config ---
 String cfgSsid = "";
 String cfgPass = "";
-String cfgServerUrl = "server.example";
+String cfgServerUrl = DEFAULT_SERVER_URL;
 String deviceId = "";
 
 // --- Fallback WiFi networks (tried in order if saved network fails) ---
 struct WifiEntry { const char* ssid; const char* pass; };
-const WifiEntry hardcodedNetworks[] = {
-    {"", ""},
-    {"", ""},
-};
+const WifiEntry hardcodedNetworks[] = { WIFI_FALLBACK_NETWORKS };
 const int hardcodedCount = sizeof(hardcodedNetworks) / sizeof(hardcodedNetworks[0]);
 
 // --- Dynamic WiFi networks from server ---
@@ -282,7 +286,7 @@ void loadConfig() {
     prefs.begin("openwear", true);
     cfgSsid = prefs.getString("wifi_ssid", "");
     cfgPass = prefs.getString("wifi_pass", "");
-    cfgServerUrl = prefs.getString("server_url", "server.example");
+    cfgServerUrl = prefs.getString("server_url", DEFAULT_SERVER_URL);
     String wifiJson = prefs.getString("wifi_nets", "[]");
     prefs.end();
 
@@ -1149,6 +1153,7 @@ void setup() {
     for (int i = 0; i < scanCount && i < 30; i++) {
         String ssid = WiFi.SSID(i);
         int32_t rssi = WiFi.RSSI(i);
+        if (ssid.isEmpty()) continue;  // hidden network
         bool open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
         // Match against saved config
         if (ssid == cfgSsid) { addCandidate(ssid.c_str(), cfgPass.c_str(), rssi); continue; }

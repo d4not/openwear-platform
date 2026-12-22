@@ -27,14 +27,14 @@ _HISTORY_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config
 def _load_histories():
     global _chat_histories
     try:
-        with open(_HISTORY_FILE) as f:
+        with open(_HISTORY_FILE, encoding="utf-8") as f:
             _chat_histories = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError):
         _chat_histories = {}
 
 
 def _save_histories():
-    with open(_HISTORY_FILE, "w") as f:
+    with open(_HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(_chat_histories, f, ensure_ascii=False)
 
 
@@ -77,6 +77,31 @@ def reset_clients():
     _anthropic_client = None
     _openai_client = None
     _deepseek_client = None
+
+
+PROVIDER_KEYS = {"claude": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "deepseek": "DEEPSEEK_API_KEY"}
+
+
+def _pick_provider(settings: dict) -> tuple[str | None, str | None]:
+    """(provider, model) to use: the configured one, or any that has a key. (None, None) = demo mode."""
+    chosen = settings.get("ai_provider", "claude")
+    if os.getenv(PROVIDER_KEYS.get(chosen, "")):
+        return chosen, settings.get("ai_model")
+    return next((p for p, key in PROVIDER_KEYS.items() if os.getenv(key)), None), None
+
+
+def _demo_answer(text: str, device: dict) -> str:
+    """Canned answers so the whole flow can be tried without API keys."""
+    t = text.lower()
+    if "hora" in t:
+        return f"Son las {datetime.now().strftime('%H:%M')}."
+    if "paso" in t:
+        return f"Hoy llevas {device.get('steps') or 0} pasos."
+    if "bater" in t:
+        return f"Tu reloj tiene {device.get('battery') or 0} por ciento de batería."
+    if any(w in t for w in ("hola", "buenas", "quién eres", "quien eres")):
+        return "¡Hola! Soy EVA, la asistente de OpenWear. Estoy en modo demo."
+    return "Estoy en modo demo. Pregúntame la hora, tus pasos o la batería, o agrega una clave de IA en el panel."
 
 
 def _get_history(device_id: str) -> list[dict]:
@@ -382,10 +407,14 @@ class AssistantPlugin(Plugin):
     async def on_audio(self, device: dict, audio: bytes) -> dict | None:
         settings = device.get("settings", {})
         language = settings.get("language", "es")
-        provider = settings.get("ai_provider", "claude")
-        model = settings.get("ai_model")
         stt_model = settings.get("stt_model", "gpt-4o-transcribe")
-        device_id = device.get("_id", "unknown")
+
+        if not os.getenv("OPENAI_API_KEY"):
+            answer = "Te escuché, pero para entender voz necesito una clave de OpenAI. Mientras, escríbeme."
+            return {
+                "to_watch": {"type": "response", "question": "(audio)", "answer": answer},
+                "to_display": {"type": "ai_response", "question": "", "answer": answer, "speak": True, "audio": None},
+            }
 
         try:
             text = await transcribe(audio, language, model=stt_model)
@@ -394,6 +423,18 @@ class AssistantPlugin(Plugin):
             return {
                 "to_watch": {"type": "response", "question": "", "answer": "Error: no pude transcribir el audio."},
                 "to_display": {"type": "idle"},
+            }
+
+        return await self.on_text(device, text)
+
+    async def on_text(self, device: dict, text: str) -> dict:
+        device_id = device.get("_id", "unknown")
+        provider, model = _pick_provider(device.get("settings", {}))
+        if provider is None:
+            answer = _demo_answer(text, device)
+            return {
+                "to_watch": {"type": "response", "question": text, "answer": answer},
+                "to_display": {"type": "ai_response", "question": text, "answer": answer, "speak": True, "audio": None},
             }
 
         history = _get_history(device_id)
@@ -416,11 +457,12 @@ class AssistantPlugin(Plugin):
         print(f"  [{provider}] Q: {text} → A: {answer}")
 
         audio_b64 = None
-        try:
-            audio_bytes = await text_to_speech(answer)
-            audio_b64 = base64.b64encode(audio_bytes).decode()
-        except Exception as e:
-            print(f"  [tts] Error: {e}")
+        if os.getenv("OPENAI_API_KEY"):  # otherwise the display uses the browser's voice
+            try:
+                audio_bytes = await text_to_speech(answer)
+                audio_b64 = base64.b64encode(audio_bytes).decode()
+            except Exception as e:
+                print(f"  [tts] Error: {e}")
 
         display_msg = {
             "type": "ai_response",

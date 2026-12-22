@@ -1,7 +1,7 @@
-fastapi
-uvicorn[standard]
-websockets
-anthropic
-openai
-python-dotenv
-python-multipart
+anthropic==2.25.0
+fastapi==0.168.4
+openai==3.75.0
+python-dotenv==1.2.4
+python-multipart==0.0.37
+uvicorn[standard]==0.58.0
+websockets==17.4

@@ -12,11 +12,11 @@ class DeviceManager:
 
     def load(self):
         if CONFIG_PATH.exists():
-            self.devices = json.loads(CONFIG_PATH.read_text())
+            self.devices = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 
     def save(self):
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_PATH.write_text(json.dumps(self.devices, indent=2))
+        CONFIG_PATH.write_text(json.dumps(self.devices, indent=2), encoding="utf-8")
 
     def get_device(self, device_id: str) -> dict:
         if device_id not in self.devices:

@@ -18,7 +18,7 @@ The firmware (`src/main.cpp`, 833 lines) already has working: TFT display (ST778
 
 The server (`server/index.js`, 314 lines, Node.js) has working: HTTP endpoints (/api/ping, /api/chat, /api/audio, /api/notify, /api/command), WebSocket server (/ws/watch for device, /ws/dashboard for browser), dashboard web UI, audio recording storage.
 
-Infrastructure: Tailscale funnel at https://server.example/ → localhost:9090.
+Infrastructure: the watch needs HTTPS, so the server (localhost:9090) is reached through a TLS proxy such as Tailscale Serve.
 
 ## What needs to happen
 
